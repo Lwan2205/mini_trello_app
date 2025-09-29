@@ -4,6 +4,10 @@ const { db } = require('../config/db');
 const sendEmail = require('../utils/sendEmail');
 const { signAccessToken, signRefreshToken } = require("../utils/token");
 const { addMinutes } = require("date-fns");
+const dotenv = require('dotenv');
+const axios = require('axios');
+const jwt = require('jsonwebtoken');
+dotenv.config();
 
 // thời lượng cookie
 const ACCESS_MAX_AGE = 15 * 60 * 1000;            // 15 phút
@@ -96,5 +100,118 @@ const verifyCode = async (req, res) => {
         res.status(500).json({ error: e.message });
     }
 };
+const logout = async (req, res) => {
+    try {
+        console.log('Logging out user...', req.user);
+        const rt = req.cookies?.rt;
 
-module.exports = { requestCode, verifyCode };
+        if (rt) {
+            // cố gắng decode để biết user nào đang đăng xuất
+            try {
+                const decoded = jwt.verify(rt, process.env.JWT_REFRESH_SECRET, {
+                    issuer: process.env.JWT_ISSUER,
+                    audience: process.env.JWT_AUDIENCE,
+                });
+                const email = decoded.sub;
+                // xóa hash RT để vô hiệu hoá phiên hiện tại
+                await db.collection('users').doc(email).update({
+                    refreshTokenHash: null,
+                    refreshTokenExpiresAt: null,
+                    lastLogoutAt: Date.now(),
+                });
+            } catch (err) {
+                // token hỏng/hết hạn => vẫn tiếp tục clear cookie cho sạch
+            }
+        }
+
+        // Clear cookies (nhớ path '/'; secure/sameSite nên khớp môi trường)
+        // res.clearCookie('at', { path: '/' });
+        res.clearCookie('rt', { path: '/' });
+
+        return res.json({ message: 'Logged out' });
+    } catch (e) {
+        return res.status(500).json({ error: e.message });
+    }
+};
+///GITHUB
+
+const redirectToGitHub = async (req, res) => {
+    const redirectUri = process.env.GITHUB_CALLBACK_URL;
+    const clientId = process.env.GITHUB_CLIENT_ID;
+    const url = `https://github.com/login/oauth/authorize?client_id=${clientId}&redirect_uri=${redirectUri}&scope=user:email`;
+    console.log('Redirecting to:', url);
+    res.redirect(url);
+}
+const gitHubBackUrl = async (req, res) => {
+    const code = req.query.code;
+
+
+    const tokenRes = await axios.post(
+        'https://github.com/login/oauth/access_token',
+        {
+            client_id: process.env.GITHUB_CLIENT_ID,
+            client_secret: process.env.GITHUB_CLIENT_SECRET,
+            code,
+        },
+        {
+            headers: {
+                Accept: 'application/json',
+            },
+        }
+    );
+
+    const accessToken = tokenRes.data.access_token;
+
+    const userRes = await axios.get('https://api.github.com/user', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    const emailRes = await axios.get('https://api.github.com/user/emails', {
+        headers: { Authorization: `Bearer ${accessToken}` },
+    });
+
+    const email = emailRes.data.find((e) => e.primary && e.verified)?.email;
+
+    console.log('✅ GitHub user:', {
+        name: userRes.data.name,
+        email,
+    });
+    const userRef = db.collection('users').doc(email);
+    const snap = await userRef.get();
+    if (!snap.exists) {
+        await userRef.set({
+            email,
+            name: userRes.data.name || userRes.data.login,
+            provider: 'github',
+            githubId: userRes.data.id,
+            createdAt: Date.now(),
+        });
+    } else {
+        await userRef.update({
+            lastLoginAt: Date.now(),
+            provider: 'github',
+            githubId: userRes.data.id,
+            name: userRes.data.name || userRes.data.login,
+        });
+    }
+
+
+    const payload = { sub: email, email };
+    const at = signAccessToken(payload);
+    const rt = signRefreshToken(payload);
+    const rtHash = crypto.createHash('sha256').update(rt).digest('hex');
+
+    await userRef.update({
+        refreshTokenHash: rtHash,
+        refreshTokenExpiresAt: Date.now() + REFRESH_MAX_AGE,
+    });
+
+    res.cookie('at', at, cookieOpts(ACCESS_MAX_AGE));
+    res.cookie('rt', rt, cookieOpts(REFRESH_MAX_AGE));
+
+
+    res.redirect('http://localhost:3001/success');
+}
+
+
+module.exports = { requestCode, verifyCode, logout, redirectToGitHub, gitHubBackUrl };

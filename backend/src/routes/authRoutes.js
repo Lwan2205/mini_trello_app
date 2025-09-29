@@ -1,8 +1,14 @@
 const express = require('express');
-const { requestCode, verifyCode } = require('../controller/auth');
+const { requestCode, verifyCode, redirectToGitHub, gitHubBackUrl, logout } = require('../controller/auth');
+const { requireAuth } = require("../middlewares/requireAuth");
 const router = express.Router();
 
 router.post('/request-code', requestCode);
 router.post('/verify-code', verifyCode);
+router.post('/logout', requireAuth, logout);
 
+
+//Github
+router.get('/github', redirectToGitHub);
+router.get('/github/callback', gitHubBackUrl);
 module.exports = router;
