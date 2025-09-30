@@ -8,6 +8,7 @@ function requireAuth(req, res, next) {
     if (!token) return res.status(401).json({ error: "Unauthorized" });
     const payload = verifyAccessToken(token);
     req.user = payload;
+    console.log('Authenticated user:', req.user.email);
     next();
     // } catch (e) {
     //     return res.status(401).json({ error: "Invalid or expired token" });

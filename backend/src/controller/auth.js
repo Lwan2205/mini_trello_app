@@ -51,25 +51,24 @@ const verifyCode = async (req, res) => {
             return res.status(400).json({ error: "Missing email or code" });
         }
 
-        // Lấy OTP theo docId=email
+
         const codeDoc = await db.collection("emailCodes").doc(email).get();
         if (!codeDoc.exists) return res.status(401).json({ error: "Code not found" });
 
         const { code: storedCode, expiresAt } = codeDoc.data();
 
-        // So sánh dạng chuỗi tránh lệch kiểu
+
         if (String(code) !== String(storedCode)) {
             return res.status(401).json({ error: "Invalid code" });
         }
-        // Hết hạn: so sánh số cho rõ ràng
+
         if (Date.now() > Number(expiresAt)) {
             return res.status(401).json({ error: "Code expired" });
         }
 
-        // Xoá code sau khi dùng
         await db.collection("emailCodes").doc(email).delete();
 
-        // Tạo/lấy user: dùng docId=email để dễ tra trong Firestore
+
         const userRef = db.collection("users").doc(email);
         const snap = await userRef.get();
         if (!snap.exists) {
@@ -78,19 +77,19 @@ const verifyCode = async (req, res) => {
             await userRef.update({ lastLoginAt: Date.now() });
         }
 
-        // Tạo cặp token
-        const payload = { sub: email, email };
-        const accessToken = signAccessToken(payload);     // ~15m
-        const refreshToken = signRefreshToken(payload);   // ~7d
 
-        // Hash refresh token và lưu trực tiếp trong users
+        const payload = { sub: email, email };
+        const accessToken = signAccessToken(payload);
+        const refreshToken = signRefreshToken(payload);
+
+
         const rtHash = crypto.createHash('sha256').update(refreshToken).digest('hex');
         await userRef.update({
             refreshTokenHash: rtHash,
             refreshTokenExpiresAt: Date.now() + REFRESH_MAX_AGE,
         });
 
-        // Set cookie httpOnly
+
         res.cookie("at", accessToken, cookieOpts(ACCESS_MAX_AGE));
         res.cookie("rt", refreshToken, cookieOpts(REFRESH_MAX_AGE));
 
@@ -104,28 +103,36 @@ const logout = async (req, res) => {
     try {
         console.log('Logging out user...', req.user);
         const rt = req.cookies?.rt;
+        const email = req.user?.email;
+        if (email) {
+            await db.collection('users').doc(email).update({
+                refreshTokenHash: null,
+                refreshTokenExpiresAt: null,
+                lastLogoutAt: Date.now(),
+            })
+        };
 
-        if (rt) {
-            // cố gắng decode để biết user nào đang đăng xuất
-            try {
-                const decoded = jwt.verify(rt, process.env.JWT_REFRESH_SECRET, {
-                    issuer: process.env.JWT_ISSUER,
-                    audience: process.env.JWT_AUDIENCE,
-                });
-                const email = decoded.sub;
-                // xóa hash RT để vô hiệu hoá phiên hiện tại
-                await db.collection('users').doc(email).update({
-                    refreshTokenHash: null,
-                    refreshTokenExpiresAt: null,
-                    lastLogoutAt: Date.now(),
-                });
-            } catch (err) {
-                // token hỏng/hết hạn => vẫn tiếp tục clear cookie cho sạch
-            }
-        }
+        // if (rt) {
+        //     // cố gắng decode để biết user nào đang đăng xuất
+        //     try {
+        //         const decoded = jwt.verify(rt, process.env.JWT_REFRESH_SECRET, {
+        //             issuer: process.env.JWT_ISSUER,
+        //             audience: process.env.JWT_AUDIENCE,
+        //         });
+        //         const email = decoded.sub;
+        //         // xóa hash RT để vô hiệu hoá phiên hiện tại
+        //         await db.collection('users').doc(email).update({
+        //             refreshTokenHash: null,
+        //             refreshTokenExpiresAt: null,
+        //             lastLogoutAt: Date.now(),
+        //         });
+        //     } catch (err) {
+        //         // token hỏng/hết hạn => vẫn tiếp tục clear cookie cho sạch
+        //     }
+        // }
 
         // Clear cookies (nhớ path '/'; secure/sameSite nên khớp môi trường)
-        // res.clearCookie('at', { path: '/' });
+        res.clearCookie('at', { path: '/' });
         res.clearCookie('rt', { path: '/' });
 
         return res.json({ message: 'Logged out' });
@@ -133,6 +140,23 @@ const logout = async (req, res) => {
         return res.status(500).json({ error: e.message });
     }
 };
+const refeshAccessToken = async (req, res) => {
+    try {
+        const rt = req.cookies?.rt;
+        if (!rt) return res.status(401).json({ error: "Unauthorized" });
+        const decoded = jwt.verify(rt, process.env.JWT_REFRESH_SECRET);
+        const email = decoded.sub;
+        const userRef = db.collection('users').doc(email);
+        const snap = await userRef.get();
+        if (!snap.exists) return res.status(401).json({ error: "Unauthorized" });
+        const payload = { sub: email, email };
+        const newAT = signAccessToken(payload);
+        res.cookie('at', newAT, cookieOpts(ACCESS_MAX_AGE));
+        return res.json({ ok: true });
+    } catch (e) {
+        return res.status(401).json({ code: 'RT_REJECTED', message: 'Refresh failed' })
+    }
+}
 ///GITHUB
 
 const redirectToGitHub = async (req, res) => {
@@ -214,4 +238,4 @@ const gitHubBackUrl = async (req, res) => {
 }
 
 
-module.exports = { requestCode, verifyCode, logout, redirectToGitHub, gitHubBackUrl };
+module.exports = { requestCode, verifyCode, logout, refeshAccessToken, redirectToGitHub, gitHubBackUrl };

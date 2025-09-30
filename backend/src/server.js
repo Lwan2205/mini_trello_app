@@ -8,6 +8,7 @@ dotenv.config();
 
 const pingRoutes = require("./routes/ping");
 const authRoutes = require("./routes/authRoutes");
+const boardRoutes = require("./routes/boardRouter");
 
 const app = express();
 app.use(cors({ origin: process.env.CLIENT_URL, credentials: true }));
@@ -20,6 +21,7 @@ app.get("/", (req, res) => res.json({ ok: true, service: "Express + Firestore" }
 // Routes
 app.use("/", pingRoutes);
 app.use("/api/auth", authRoutes);
+app.use("/api", boardRoutes);
 
 // Server
 const PORT = process.env.PORT || 4000;
