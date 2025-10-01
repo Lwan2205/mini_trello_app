@@ -10,14 +10,13 @@ const jwt = require('jsonwebtoken');
 dotenv.config();
 
 // thời lượng cookie
-const ACCESS_MAX_AGE = 15 * 60 * 1000;            // 15 phút
-const REFRESH_MAX_AGE = 7 * 24 * 60 * 60 * 1000;  // 7 ngày
-
+const ACCESS_MAX_AGE = 60 * 60 * 1000;
+const REFRESH_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 // cookie options gọn
 const cookieOpts = (ms) => ({
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
-    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax', // FE khác origin -> 'none' + HTTPS
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
     path: '/',
     maxAge: ms,
 });

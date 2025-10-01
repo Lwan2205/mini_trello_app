@@ -16,12 +16,14 @@ import {
   X,
   Loader2,
 } from "lucide-react";
+import socket from "./lib/socket";
 
 /**
  * =============================
  * API CLIENT (Axios + Refresh)
  * =============================
  */
+
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:4000",
   withCredentials: true,
@@ -50,7 +52,7 @@ api.interceptors.response.use(
       }
       isRefreshing = true;
       try {
-        await api.post("/auth/refresh");
+        await api.post("/auth/refresh-token");
         flush(null);
         return api(config);
       } catch (e) {
@@ -75,6 +77,7 @@ api.interceptors.response.use(
  */
 const AuthCtx = createContext(null);
 const useAuth = () => useContext(AuthCtx);
+
 
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
@@ -105,6 +108,13 @@ function AuthProvider({ children }) {
       window.removeEventListener("app:force-logout", onForceLogout);
     };
   }, []);
+  useEffect(() => {
+    if (status === "authed") {
+      if (!socket.connected) socket.connect();
+    } else {
+      if (socket.connected) socket.disconnect();
+    }
+  }, [status]);
 
   const value = useMemo(() => ({ user, setUser, status, setStatus }), [user, status]);
   return <AuthCtx.Provider value={value}>{children}</AuthCtx.Provider>;
@@ -337,6 +347,7 @@ function BoardPage() {
         api.get(`/boards/${boardId}/cards`),
       ]);
       setBoard(b.data);
+      console.log(b.data);
       const enriched = (c.data || []).map((x) => ({
         ...x,
         params: x.params || { status: "todo" },
@@ -373,9 +384,18 @@ function BoardPage() {
     <Page>
       <div className="max-w-[1400px] mx-auto px-4 py-6">
         <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-3">
-            <button onClick={() => history.back()} className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"><ChevronLeft className="w-4 h-4" /> Back</button>
-            <h2 className="text-xl font-semibold">{board?.name || "Board"}</h2>
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center gap-3">
+              <button onClick={() => history.back()} className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"><ChevronLeft className="w-4 h-4" /> Back</button>
+              <h2 className="text-xl font-semibold">{board?.name || "Board"}</h2>
+            </div>
+            {board?.members && (
+              <div className="flex gap-2 mt-1">
+                {board.members.map((m) => (
+                  <span key={m} className="px-2 py-1 rounded bg-zinc-800 text-xs">{m}</span>
+                ))}
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <button onClick={() => setShowInvite(true)} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700"><Users className="w-4 h-4" /> Invite member</button>

@@ -1,4 +1,5 @@
 const { db } = require('../config/db');
+const sendEmail = require('../utils/sendEmail');
 
 // POST /boards
 const createBoard = async (req, res) => {
@@ -48,7 +49,7 @@ const getBoardById = async (req, res) => {
         if (!doc.exists) return res.status(404).json({ error: 'Board not found' });
 
         const d = doc.data();
-        return res.json({ id: doc.id, name: d.name, description: d.description });
+        return res.json({ id: doc.id, name: d.name, description: d.description, members: d.members });
     } catch (e) {
         return res.status(500).json({ error: e.message });
     }
@@ -93,22 +94,62 @@ const inviteToBoard = async (req, res) => {
             status = 'pending'
         } = req.body || {};
 
-        // Lưu invite
+        if (!email_member && !member_id) {
+            return res.status(400).json({ error: 'email_member or member_id required' });
+        }
+
+        // lấy thông tin board để ghi vào email
+        const boardSnap = await db.collection('boards').doc(boardId).get();
+        if (!boardSnap.exists) return res.status(404).json({ error: 'Board not found' });
+        const board = boardSnap.data();
+
+        // tạo inviteId nếu chưa có
+        const inviteId = invite_id || crypto.randomUUID();
+
+        const payload = {
+            inviteId,
+            boardId,
+            boardOwnerId: board_owner_id || null,
+            memberId: member_id || email_member || null,
+            email: email_member || null,
+            status,
+            createdAt: Date.now(),
+        };
+
+        // Lưu vào subcollection của board (để bạn tra cứu theo board)
         await db.collection('boards').doc(boardId)
-            .collection('invites').doc(invite_id || undefined)
-            .set({
-                inviteId: invite_id || null,
-                boardId,
-                boardOwnerId: board_owner_id,
-                memberId: member_id,
-                email: email_member || null,
-                status,
-                createdAt: Date.now(),
-            }, { merge: true });
+            .collection('invites').doc(inviteId).set(payload, { merge: true });
 
-        // (tuỳ chọn) gửi email ở đây …
+        // Đồng thời lưu vào collection top-level để xử lý link trong email
+        await db.collection('invites').doc(inviteId).set(payload, { merge: true });
 
-        return res.json({ success: true });
+        // Tạo link Accept/Decline
+        const apiBase = process.env.API_BASE_URL || 'http://localhost:8000';
+        const acceptUrl = `${apiBase}/invites/${inviteId}/accept`;
+        const declineUrl = `${apiBase}/invites/${inviteId}/decline`;
+
+        // Gửi mail (HTML đơn giản)
+        if (email_member) {
+            const subject = `You're invited to Board: ${board.name}`;
+            const html = `
+        <div style="font-family:Inter,Arial,sans-serif; line-height:1.6; color:#111">
+          <h2>Invitation to join <strong>${board.name}</strong></h2>
+          <p>${board_owner_id || 'A teammate'} invited you to collaborate on this board.</p>
+          <p>
+            <a href="${acceptUrl}" style="display:inline-block;padding:10px 16px;background:#16a34a;color:#fff;
+              text-decoration:none;border-radius:10px;margin-right:8px">Accept</a>
+            <a href="${declineUrl}" style="display:inline-block;padding:10px 16px;background:#ef4444;color:#fff;
+              text-decoration:none;border-radius:10px">Decline</a>
+          </p>
+          <p>If the buttons don’t work, copy these links:</p>
+          <p>Accept: ${acceptUrl}</p>
+          <p>Decline: ${declineUrl}</p>
+        </div>
+      `;
+            await sendEmail({ email: email_member, subject, html: html });
+        }
+
+        return res.json({ success: true, inviteId });
     } catch (e) {
         return res.status(500).json({ error: e.message });
     }

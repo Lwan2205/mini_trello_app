@@ -8,6 +8,7 @@ const { createBoard,
     inviteToBoard,
     acceptCardInvite } = require('../controller/board');
 // const cardsRouter = require('./cards.routes');
+const cardsRouter = require('./cardRoutes');
 
 router.post('/boards', requireAuth, createBoard);
 router.get('/boards', requireAuth, getBoards);
@@ -20,9 +21,9 @@ router.post('/boards/:boardId/invite', requireAuth, inviteToBoard);
 router.post('/boards/:boardId/cards/:cardId/invite/accept', requireAuth, acceptCardInvite);
 
 // mount cards
-// router.use('/boards/:boardId/cards', requireAuth, (req, res, next) => {
-//     req.boardId = req.params.boardId;
-//     next();
-// }, cardsRouter);
+router.use('/boards/:boardId/cards', requireAuth, (req, res, next) => {
+    req.boardId = req.params.boardId;
+    next();
+}, cardsRouter);
 
 module.exports = router;
