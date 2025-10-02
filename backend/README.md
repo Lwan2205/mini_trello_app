@@ -120,9 +120,7 @@ GITHUB_CALLBACK_URL=http://localhost:8000/api/auth/github/callback
 
 ---
 
-## Screenshots
-> 📸 **[TAG:backend-terminal]** — Backend server running
-> 📸 **[TAG:api-test]** — API tested with Postman/Insomnia
+
 
 ---
 
@@ -135,5 +133,3 @@ GITHUB_CALLBACK_URL=http://localhost:8000/api/auth/github/callback
 
 ---
 
-## Contact
-For any questions, contact the repo owner.

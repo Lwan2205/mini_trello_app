@@ -132,8 +132,18 @@ npm run dev
 ### Email/GitHub login UI
 ![Auth](./trello-frontend/screenshot/auth.png)
 
+
 ### Invite member dialog
 ![Invite](./trello-frontend/screenshot/invite.png)
+
+### Member invited successfully
+![Invited](./trello-frontend/screenshot/invited.png)
+
+### Email OTP sent
+![Mail OTP](./trello-frontend/screenshot/mailotp.png)
+
+### Enter OTP screen
+![OTP](./trello-frontend/screenshot/otp.png)
 
 ---
 
@@ -142,16 +152,3 @@ npm run dev
 - [GitHub REST API Docs](https://docs.github.com/en/rest/quickstart?apiVersion=2022-11-28)
 - [Figma Demo Template](https://www.figma.com/file/KIB4yLY4Q2YIIl3VgNFll8/Coding-Challenge-5?type=design&t=2wdZ8Xwmklb9uWtX-6)
 
----
-
-## Submission
-
-- Push your code to a public GitHub repo.
-- Email the repo link to:
-  - engineering@skiplinow.com
-  - hongnguyen.skipli.engineering@gmail.com
-
----
-
-## Contact
-For any questions, contact the repo owner.
