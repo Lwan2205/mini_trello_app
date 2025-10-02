@@ -34,7 +34,11 @@ const createCard = async (req, res) => {
         updatedAt: Date.now(),
       });
 
-    return res.status(201).json({ id: ref.id, name, description });
+    const data = { id: ref.id, name, description };
+    // Emit socket
+    const io = req.app.get("io");
+    io.to(`board:${boardId}`).emit("card:created", data);
+    return res.status(201).json(data);
   } catch (e) {
     return res.status(500).json({ error: e.message });
   }
@@ -64,6 +68,9 @@ const updateCard = async (req, res) => {
 
     await ref.set({ name, description, params, updatedAt: Date.now() }, { merge: true });
     const d = (await ref.get()).data();
+    // Emit socket
+    const io = req.app.get("io");
+    io.to(`board:${boardId}`).emit("card:updated", { id, name: d.name, description: d.description });
     return res.json({ id, name: d.name, description: d.description });
   } catch (e) {
     return res.status(500).json({ error: e.message });
@@ -75,6 +82,9 @@ const deleteCard = async (req, res) => {
   try {
     const { boardId, id } = req.params;
     await db.collection('boards').doc(boardId).collection('cards').doc(id).delete();
+    // Emit socket
+    const io = req.app.get("io");
+    io.to(`board:${boardId}`).emit("card:deleted", { id });
     return res.status(204).send();
   } catch (e) {
     return res.status(500).json({ error: e.message });

@@ -29,7 +29,7 @@ app.get("/", (req, res) => res.json({ ok: true, service: "Express + Firestore" }
 app.use("/api/auth", authRoutes);
 app.use("/api", boardRoutes);
 app.use("/", invitesRouter);
-app.use(githubRoutes);
+app.use("/", githubRoutes);
 // Server
 const PORT = process.env.PORT || 4000;
 const server = http.createServer(app);

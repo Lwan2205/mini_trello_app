@@ -156,6 +156,12 @@ const refeshAccessToken = async (req, res) => {
         return res.status(401).json({ code: 'RT_REJECTED', message: 'Refresh failed' })
     }
 }
+async function authMe(req, res) {
+    // requireAuth đã set req.user
+    const email = req.user.email;
+    const user = (await db.collection('users').doc(email).get()).data();
+    return res.json({ email: user.email, name: user.name || email });
+}
 ///GITHUB
 
 const redirectToGitHub = async (req, res) => {
@@ -233,8 +239,8 @@ const gitHubBackUrl = async (req, res) => {
     res.cookie('rt', rt, cookieOpts(REFRESH_MAX_AGE));
 
 
-    res.redirect('http://localhost:3001/success');
+    res.redirect('http://localhost:5173/home');
 }
 
 
-module.exports = { requestCode, verifyCode, logout, refeshAccessToken, redirectToGitHub, gitHubBackUrl };
+module.exports = { requestCode, verifyCode, logout, refeshAccessToken, redirectToGitHub, gitHubBackUrl, authMe };

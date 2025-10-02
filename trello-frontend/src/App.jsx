@@ -3,18 +3,8 @@ import { BrowserRouter as Router, Routes, Route, Navigate, Link, useNavigate, us
 import axios from "axios";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Github,
-  LogOut,
-  Plus,
-  Users,
-  Mail,
-  ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
-  Search,
-  Link2,
-  X,
-  Loader2,
+  Github, LogOut, Plus, Users, Mail, ShieldCheck,
+  ChevronLeft, ChevronRight, Link2, X, Loader2
 } from "lucide-react";
 import socket from "./lib/socket";
 
@@ -23,7 +13,6 @@ import socket from "./lib/socket";
  * API CLIENT (Axios + Refresh)
  * =============================
  */
-
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || "http://localhost:4000",
   withCredentials: true,
@@ -32,18 +21,14 @@ const api = axios.create({
 let isRefreshing = false;
 let queue = [];
 const enqueue = (cb) => queue.push(cb);
-const flush = (err) => {
-  const q = [...queue];
-  queue = [];
-  q.forEach((cb) => cb(err));
-};
+const flush = (err) => { const q = [...queue]; queue = []; q.forEach((cb) => cb(err)); };
 
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
-    const { response, config } = error;
+    const { response, config } = error || {};
     const code = response?.data?.code;
-    const isRefreshCall = config?.url?.includes("/auth/refresh");
+    const isRefreshCall = config?.url?.includes("/auth/refresh-token");
 
     if (response?.status === 401 && code === "AT_EXPIRED" && !isRefreshCall) {
       if (isRefreshing) {
@@ -57,13 +42,13 @@ api.interceptors.response.use(
         return api(config);
       } catch (e) {
         flush(e);
+        window.dispatchEvent(new CustomEvent("app:force-logout"));
         throw e;
       } finally {
         isRefreshing = false;
       }
     }
     if (isRefreshCall && response?.status === 401) {
-      // Bị đá phiên
       window.dispatchEvent(new CustomEvent("app:force-logout"));
     }
     throw error;
@@ -78,26 +63,26 @@ api.interceptors.response.use(
 const AuthCtx = createContext(null);
 const useAuth = () => useContext(AuthCtx);
 
-
 function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [status, setStatus] = useState("idle"); // idle | checking | authed | guest
+  const [status, setStatus] = useState("checking"); // <— QUAN TRỌNG
 
-  // check session by calling /boards lightweight
+  // Khôi phục phiên khi app mount
   useEffect(() => {
     let ignore = false;
     (async () => {
       setStatus("checking");
       try {
-        const res = await api.get("/boards");
+        const res = await api.get("/auth/me"); // nhẹ, rõ ràng
         if (!ignore) {
-          setUser({ email: "session@user" }); // server cookies prove session; details fetched later
+          setUser(res.data); // { email, name, ... }
           setStatus("authed");
         }
-      } catch (e) {
+      } catch {
         if (!ignore) setStatus("guest");
       }
     })();
+
     const onForceLogout = () => {
       setUser(null);
       setStatus("guest");
@@ -108,12 +93,10 @@ function AuthProvider({ children }) {
       window.removeEventListener("app:force-logout", onForceLogout);
     };
   }, []);
+
   useEffect(() => {
-    if (status === "authed") {
-      if (!socket.connected) socket.connect();
-    } else {
-      if (socket.connected) socket.disconnect();
-    }
+    if (status === "authed") { if (!socket.connected) socket.connect(); }
+    else { if (socket.connected) socket.disconnect(); }
   }, [status]);
 
   const value = useMemo(() => ({ user, setUser, status, setStatus }), [user, status]);
@@ -138,9 +121,7 @@ function Topbar() {
   const { status } = useAuth();
   const navigate = useNavigate();
   const doLogout = async () => {
-    try {
-      await api.post("/auth/logout");
-    } catch { }
+    try { await api.post("/auth/logout"); } catch { }
     window.dispatchEvent(new CustomEvent("app:force-logout"));
     navigate("/auth");
   };
@@ -172,7 +153,7 @@ function Page({ children, className = "" }) {
  * =============================
  */
 function AuthPage() {
-  const { status, setStatus } = useAuth();
+  const { setStatus } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [phase, setPhase] = useState("email"); // email | code
@@ -182,37 +163,30 @@ function AuthPage() {
 
   const submitEmail = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    setMsg("");
+    setLoading(true); setMsg("");
     try {
       await api.post("/auth/request-code", { email });
       setPhase("code");
       setMsg("We have sent a 6-digit code to your email.");
     } catch (err) {
       setMsg(err?.response?.data?.error || "Cannot send code");
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
 
   const submitCode = async (e) => {
     e.preventDefault();
-    setLoading(true);
-    setMsg("");
+    setLoading(true); setMsg("");
     try {
-      await api.post("/auth/verify-code", { email, code: code });
+      await api.post("/auth/verify-code", { email, code });
       setStatus("authed");
-      navigate("/boards");
+      navigate("/boards"); // đăng nhập xong vào boards
     } catch (err) {
       setMsg(err?.response?.data?.error || "Invalid code");
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
 
   return (
     <Page className="grid place-items-center p-6">
-      {/* <div className="bg-pink-500 text-white p-4 rounded-xl">Tailwind OK</div> */}
       <div className="max-w-6xl w-full grid lg:grid-cols-[1fr_28rem_1fr] items-center gap-10">
         <img src="/illustration-left.svg" alt="left" className="hidden lg:block w-full opacity-90" />
         <motion.div initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="rounded-2xl bg-zinc-950/70 border border-white/10 shadow-xl p-8">
@@ -227,8 +201,7 @@ function AuthPage() {
               <label className="block text-sm">Enter your email</label>
               <input value={email} onChange={(e) => setEmail(e.target.value)} required type="email" className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-white/10 focus:outline-none focus:ring-2 focus:ring-purple-500" />
               <button disabled={loading} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60">
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />}
-                Continue
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Mail className="w-4 h-4" />} Continue
               </button>
               <div className="text-xs text-zinc-500">Or use GitHub</div>
               <a href={(import.meta.env.VITE_API_URL || "http://localhost:4000") + "/auth/github"} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700">
@@ -241,8 +214,7 @@ function AuthPage() {
               <label className="block text-sm">Enter code verification</label>
               <input value={code} onChange={(e) => setCode(e.target.value)} required placeholder="6-digit code" className="w-full px-4 py-2.5 rounded-xl bg-zinc-900 border border-white/10 focus:outline-none focus:ring-2 focus:ring-purple-500" />
               <button disabled={loading} className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-60">
-                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />}
-                Submit
+                {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <ShieldCheck className="w-4 h-4" />} Submit
               </button>
               {msg && <p className="text-sm text-amber-400">{msg}</p>}
             </form>
@@ -259,7 +231,26 @@ function AuthPage() {
  * BOARDS
  * =============================
  */
+const DEFAULT_COLUMNS = [
+  { id: "todo", title: "To do" },
+  { id: "doing", title: "Doing" },
+  { id: "done", title: "Done" },
+];
+
 function BoardsPage() {
+  useEffect(() => {
+    function onBoardCreated(data) { setBoards((prev) => [...prev, data]); }
+    function onBoardUpdated(data) { setBoards((prev) => prev.map((b) => b.id === data.id ? { ...b, ...data } : b)); }
+    function onBoardDeleted(data) { setBoards((prev) => prev.filter((b) => b.id !== data.id)); }
+    socket.on("board:created", onBoardCreated);
+    socket.on("board:updated", onBoardUpdated);
+    socket.on("board:deleted", onBoardDeleted);
+    return () => {
+      socket.off("board:created", onBoardCreated);
+      socket.off("board:updated", onBoardUpdated);
+      socket.off("board:deleted", onBoardDeleted);
+    };
+  }, []);
   const [boards, setBoards] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -271,13 +262,8 @@ function BoardsPage() {
     try {
       const res = await api.get("/boards");
       setBoards(res.data || []);
-    } catch (e) {
-      // handled by interceptor
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
-
   useEffect(() => { load(); }, []);
 
   const create = async (e) => {
@@ -286,13 +272,12 @@ function BoardsPage() {
     try {
       const res = await api.post("/boards", { name, description });
       setBoards((b) => [...b, res.data]);
-      setName("");
-      setDescription("");
+      setName(""); setDescription("");
     } finally { setCreating(false); }
   };
 
   return (
-    <Page className="">
+    <Page>
       <div className="max-w-7xl mx-auto px-4 py-8">
         <div className="flex items-center justify-between mb-6">
           <h2 className="text-xl font-semibold">Your Workspaces</h2>
@@ -323,17 +308,35 @@ function BoardsPage() {
 
 /**
  * =============================
- * CARD BOARD (Columns + Cards + DnD)
+ * BOARD PAGE
  * =============================
  */
-const DEFAULT_COLUMNS = [
-  { id: "todo", title: "To do" },
-  { id: "doing", title: "Doing" },
-  { id: "done", title: "Done" },
-];
-
 function BoardPage() {
   const { boardId } = useParams();
+  useEffect(() => {
+    if (boardId && socket.connected) {
+      socket.emit("joinBoard", boardId);
+      return () => socket.emit("leaveBoard", boardId);
+    }
+  }, [boardId, socket.connected]);
+
+  useEffect(() => {
+    function onCardCreated(data) { setCards((prev) => [...prev, { ...data, params: { status: "todo" } }]); }
+    function onCardUpdated(data) { setCards((prev) => prev.map((c) => c.id === data.id ? { ...c, ...data } : c)); }
+    function onCardDeleted(data) { setCards((prev) => prev.filter((c) => c.id !== data.id)); }
+    function onBoardUpdated(data) { setBoard((prev) => prev && prev.id === data.id ? { ...prev, ...data } : prev); }
+    socket.on("card:created", onCardCreated);
+    socket.on("card:updated", onCardUpdated);
+    socket.on("card:deleted", onCardDeleted);
+    socket.on("board:updated", onBoardUpdated);
+    return () => {
+      socket.off("card:created", onCardCreated);
+      socket.off("card:updated", onCardUpdated);
+      socket.off("card:deleted", onCardDeleted);
+      socket.off("board:updated", onBoardUpdated);
+    };
+  }, [boardId]);
+
   const [board, setBoard] = useState(null);
   const [cards, setCards] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -347,29 +350,18 @@ function BoardPage() {
         api.get(`/boards/${boardId}/cards`),
       ]);
       setBoard(b.data);
-      console.log(b.data);
-      const enriched = (c.data || []).map((x) => ({
-        ...x,
-        params: x.params || { status: "todo" },
-      }));
+      const enriched = (c.data || []).map((x) => ({ ...x, params: x.params || { status: "todo" } }));
       setCards(enriched);
-    } finally {
-      setLoading(false);
-    }
+    } finally { setLoading(false); }
   };
   useEffect(() => { load(); }, [boardId]);
 
-  // naive polling for realtime
-  useEffect(() => {
-    const t = setInterval(load, 8000);
-    return () => clearInterval(t);
-  }, [boardId]);
+  useEffect(() => { const t = setInterval(load, 8000); return () => clearInterval(t); }, [boardId]);
 
   const createCard = async (status) => {
     const name = prompt("Card title");
     if (!name) return;
     const res = await api.post(`/boards/${boardId}/cards`, { name, description: "", createdAt: Date.now(), params: { status } });
-    // BE merges params, ensure we set it locally
     setCards((prev) => [...prev, { ...res.data, params: { status } }]);
   };
 
@@ -380,42 +372,39 @@ function BoardPage() {
     } catch { }
   };
 
+  const { user } = useAuth();
+  const members = board?.members?.filter((m) => m !== user?.email) || [];
   return (
     <Page>
-      <div className="max-w-[1400px] mx-auto px-4 py-6">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center gap-3">
-              <button onClick={() => history.back()} className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"><ChevronLeft className="w-4 h-4" /> Back</button>
-              <h2 className="text-xl font-semibold">{board?.name || "Board"}</h2>
-            </div>
-            {board?.members && (
-              <div className="flex gap-2 mt-1">
-                {board.members.map((m) => (
-                  <span key={m} className="px-2 py-1 rounded bg-zinc-800 text-xs">{m}</span>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <button onClick={() => setShowInvite(true)} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700"><Users className="w-4 h-4" /> Invite member</button>
-          </div>
-        </div>
-
-        {/* Columns */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {DEFAULT_COLUMNS.map((col) => (
-            <Column
-              key={col.id}
-              column={col}
-              cards={cards.filter((c) => (c.params?.status || "todo") === col.id)}
-              onCreate={() => createCard(col.id)}
-              onDrop={(card) => updateCardStatus(card, col.id)}
-            />
+      <div className="flex min-h-[calc(100vh-3.5rem)]">
+        {/* Sidebar member */}
+        <aside className="w-56 bg-zinc-950/80 border-r border-white/10 p-4 flex flex-col gap-2">
+          <div className="font-semibold text-zinc-300 mb-2">Members</div>
+          {members.length === 0 && <div className="text-xs text-zinc-500">No other members</div>}
+          {members.map((m) => (
+            <div key={m} className="px-3 py-2 rounded-lg bg-zinc-800 text-xs text-zinc-100 truncate" title={m}>{m}</div>
           ))}
+          <button onClick={() => setShowInvite(true)} className="mt-4 inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs"><Users className="w-4 h-4" /> Invite member</button>
+        </aside>
+        {/* Main content */}
+        <div className="flex-1 px-4 py-6">
+          <div className="flex items-center gap-3 mb-4">
+            <button onClick={() => history.back()} className="inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200"><ChevronLeft className="w-4 h-4" /> Back</button>
+            <h2 className="text-xl font-semibold">{board?.name || "Board"}</h2>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {DEFAULT_COLUMNS.map((col) => (
+              <Column
+                key={col.id}
+                column={col}
+                cards={cards.filter((c) => (c.params?.status || "todo") === col.id)}
+                onCreate={() => createCard(col.id)}
+                onDrop={(card) => updateCardStatus(card, col.id)}
+              />
+            ))}
+          </div>
         </div>
       </div>
-
       <InviteDialog open={showInvite} onClose={() => setShowInvite(false)} boardId={boardId} />
     </Page>
   );
@@ -423,7 +412,6 @@ function BoardPage() {
 
 function Column({ column, cards, onCreate, onDrop }) {
   const ref = useRef(null);
-  // basic HTML5 DnD
   const onDragOver = (e) => { e.preventDefault(); ref.current?.classList.add("ring-2", "ring-purple-500"); };
   const onDragLeave = () => ref.current?.classList.remove("ring-2", "ring-purple-500");
   const onDropHandler = (e) => {
@@ -431,10 +419,7 @@ function Column({ column, cards, onCreate, onDrop }) {
     ref.current?.classList.remove("ring-2", "ring-purple-500");
     const payload = e.dataTransfer.getData("text/json");
     if (!payload) return;
-    try {
-      const card = JSON.parse(payload);
-      onDrop?.(card);
-    } catch { }
+    try { const card = JSON.parse(payload); onDrop?.(card); } catch { }
   };
 
   return (
@@ -446,9 +431,7 @@ function Column({ column, cards, onCreate, onDrop }) {
       </div>
       <div className="space-y-2">
         <AnimatePresence>
-          {cards.map((c) => (
-            <CardItem key={c.id} card={c} />
-          ))}
+          {cards.map((c) => (<CardItem key={c.id} card={c} />))}
         </AnimatePresence>
       </div>
     </div>
@@ -478,11 +461,42 @@ function CardItem({ card }) {
 
 /**
  * =============================
- * TASKS (within Card)
+ * TASKS + GitHub Attach
  * =============================
  */
 function CardTasksPage() {
   const { boardId, cardId } = useParams();
+  // Join board room khi vào trang task
+  useEffect(() => {
+    if (!boardId) return;
+    function join() {
+      socket.emit("joinBoard", boardId);
+    }
+    // Join ngay nếu đã connect
+    if (socket.connected) join();
+    // Luôn join lại mỗi khi socket connect lại
+    socket.on("connect", join);
+    return () => {
+      socket.emit("leaveBoard", boardId);
+      socket.off("connect", join);
+    };
+  }, [boardId]);
+  useEffect(() => {
+    function onTaskCreated(data) {
+      console.log("[socket] task:created", data);
+      if (data.cardId === cardId) setTasks((prev) => [...prev, data]);
+    }
+    function onTaskUpdated(data) { if (data.cardId === cardId) setTasks((prev) => prev.map((t) => (t.id === data.id ? { ...t, ...data } : t))); }
+    function onTaskDeleted(data) { if (data.cardId === cardId) setTasks((prev) => prev.filter((t) => t.id !== data.id)); }
+    socket.on("task:created", onTaskCreated);
+    socket.on("task:updated", onTaskUpdated);
+    socket.on("task:deleted", onTaskDeleted);
+    return () => {
+      socket.off("task:created", onTaskCreated);
+      socket.off("task:updated", onTaskUpdated);
+      socket.off("task:deleted", onTaskDeleted);
+    };
+  }, [cardId]);
   const [card, setCard] = useState(null);
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -504,27 +518,22 @@ function CardTasksPage() {
   const createTask = async (e) => {
     e.preventDefault();
     if (!title) return;
-    const res = await api.post(`/boards/${boardId}/cards/${cardId}/tasks`, {
-      title,
-      description: "",
-      status: "todo",
-    });
-    setTasks((prev) => [...prev, res.data]);
+    await api.post(`/boards/${boardId}/cards/${cardId}/tasks`, { title, description: "", status: "todo" });
     setTitle("");
+    // Không gọi lại load(), socket sẽ tự cập nhật state qua realtime
   };
 
   const updateTask = async (taskId, patch) => {
     await api.put(`/boards/${boardId}/cards/${cardId}/tasks/${taskId}`, patch);
-    setTasks((prev) => prev.map((t) => (t.id === taskId ? { ...t, ...patch } : t)));
+    // Không gọi lại setTasks, socket sẽ tự cập nhật state qua realtime
   };
 
   const removeTask = async (taskId) => {
     await api.delete(`/boards/${boardId}/cards/${cardId}/tasks/${taskId}`);
-    setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    // Không gọi lại setTasks, socket sẽ tự cập nhật state qua realtime
   };
 
   return (
-
     <Page>
       <div className="max-w-5xl mx-auto px-4 py-6">
         <div className="flex items-center justify-between mb-4">
@@ -545,9 +554,7 @@ function CardTasksPage() {
                       <input defaultValue={t.title} onBlur={(e) => updateTask(t.id, { title: e.target.value })} className="bg-transparent outline-none font-medium" />
                       <div className="flex items-center gap-2">
                         <select defaultValue={t.status} onChange={(e) => updateTask(t.id, { status: e.target.value })} className="bg-zinc-800 rounded-lg px-2 py-1 text-xs">
-                          <option>todo</option>
-                          <option>doing</option>
-                          <option>done</option>
+                          <option>todo</option><option>doing</option><option>done</option>
                         </select>
                         <button onClick={() => removeTask(t.id)} className="text-zinc-400 hover:text-zinc-200"><X className="w-4 h-4" /></button>
                       </div>
@@ -565,7 +572,6 @@ function CardTasksPage() {
             </div>
           </div>
 
-          {/* Right panel: Power-ups (GitHub attachments) */}
           <div className="space-y-4">
             <div className="rounded-2xl bg-zinc-950/70 border border-white/10 p-4">
               <div className="text-sm text-zinc-400 mb-2">Power-Ups</div>
@@ -645,7 +651,13 @@ function GitHubAttach({ boardId, cardId }) {
         <div className="space-y-2">
           {attachments.map((a) => (
             <div key={a.attachmentId} className="rounded-xl bg-zinc-900 border border-white/10 p-3 flex items-center justify-between">
-              <div className="text-sm">{a.type === 'commit' ? `commit:${a.sha}` : `${a.type}:${a.number}`}</div>
+              <div className="text-sm">
+                {a.url ? (<a href={a.url} target="_blank" rel="noreferrer">
+                  {a.type === 'commit' ? `Commit ${a.sha?.slice(0, 7)} — ${a.title || ''}` :
+                    a.type === 'pull_request' ? `PR #${a.number} — ${a.title || ''}` :
+                      `Issue #${a.number} — ${a.title || ''}`}
+                </a>) : (a.type === 'commit' ? `commit:${a.sha}` : `${a.type}:${a.number}`)}
+              </div>
               <button onClick={() => remove(a.attachmentId)} className="text-zinc-400 hover:text-zinc-200"><X className="w-4 h-4" /></button>
             </div>
           ))}
@@ -656,7 +668,6 @@ function GitHubAttach({ boardId, cardId }) {
   );
 }
 
-/** Invite dialog */
 function InviteDialog({ open, onClose, boardId }) {
   const [email, setEmail] = useState("");
   const [sending, setSending] = useState(false);
@@ -707,8 +718,10 @@ function cryptoRandom() {
  */
 function Protected({ children }) {
   const { status } = useAuth();
-  if (status === "checking") return <Page className="grid place-items-center"><div className="text-zinc-400">Checking session…</div></Page>;
-  if (status !== "authed") return <Navigate to="/auth" replace />;
+  if (status === "checking") {
+    return <Page className="grid place-items-center"><div className="text-zinc-400">Checking session…</div></Page>;
+  }
+  if (status === "guest") return <Navigate to="/auth" replace />;
   return children;
 }
 
@@ -717,11 +730,9 @@ function AppRoutes() {
     <Routes>
       <Route path="/" element={<Navigate to="/boards" replace />} />
       <Route path="/auth" element={<AuthPage />} />
-
       <Route path="/boards" element={<Protected><BoardsPage /></Protected>} />
       <Route path="/boards/:boardId" element={<Protected><BoardPage /></Protected>} />
       <Route path="/boards/:boardId/tasks/:cardId" element={<Protected><CardTasksPage /></Protected>} />
-
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

@@ -17,6 +17,9 @@ const createBoard = async (req, res) => {
         });
 
         const data = { id: ref.id, name, description };
+        // Emit socket
+        const io = req.app.get("io");
+        io.emit("board:created", data);
         return res.status(201).json(data);
     } catch (e) {
         return res.status(500).json({ error: e.message });
@@ -64,6 +67,9 @@ const updateBoard = async (req, res) => {
 
         await ref.update({ name, description, updatedAt: Date.now() });
         const d = (await ref.get()).data();
+        // Emit socket
+        const io = req.app.get("io");
+        io.to(`board:${id}`).emit("board:updated", { id, name: d.name, description: d.description });
         return res.json({ id, name: d.name, description: d.description });
     } catch (e) {
         return res.status(500).json({ error: e.message });
@@ -76,6 +82,9 @@ const deleteBoard = async (req, res) => {
         const { id } = req.params;
         // Xoá kèm subcollections (cards/tasks) nếu cần => tuỳ bạn triển khai batch.
         await db.collection('boards').doc(id).delete();
+        // Emit socket
+        const io = req.app.get("io");
+        io.to(`board:${id}`).emit("board:deleted", { id });
         return res.status(204).send();
     } catch (e) {
         return res.status(500).json({ error: e.message });

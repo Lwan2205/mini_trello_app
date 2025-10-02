@@ -27,19 +27,38 @@ async function createTask(req, res) {
         const { boardId, cardId } = req.params;
         const { title, description, status } = req.body || {};
         const ownerId = req.user.email;
+        const now = Date.now();
+        const taskObj = {
+            title,
+            description,
+            status,
+            ownerId,
+            assignees: [],
+            createdAt: now,
+            updatedAt: now,
+        };
         const ref = await db.collection('boards').doc(boardId)
             .collection('cards').doc(cardId)
-            .collection('tasks').add({
-                title, description, status,
-                ownerId,
-                assignees: [],
-                createdAt: Date.now(),
-                updatedAt: Date.now(),
-            });
+            .collection('tasks').add(taskObj);
 
-        return res.status(201).json({
-            id: ref.id, cardId, ownerId, title, description, status
-        });
+        // Lấy lại task vừa tạo để đảm bảo đủ trường
+        const doc = await ref.get();
+        const t = doc.data();
+        const data = {
+            id: ref.id,
+            cardId,
+            title: t.title,
+            description: t.description,
+            status: t.status,
+            ownerId: t.ownerId,
+            assignees: t.assignees,
+            createdAt: t.createdAt,
+            updatedAt: t.updatedAt
+        };
+        // Emit socket
+        const io = req.app.get("io");
+        io.to(`board:${boardId}`).emit("task:created", data);
+        return res.status(201).json(data);
     } catch (e) {
         return res.status(500).json({ error: e.message });
     }
@@ -77,9 +96,17 @@ async function updateTask(req, res) {
             .collection('cards').doc(cardId)
             .collection('tasks').doc(taskId);
 
-        await ref.set({ title, description, status, updatedAt: Date.now() }, { merge: true });
-        const t = (await ref.get()).data();
+        // Chỉ merge các trường có giá trị (bỏ qua undefined)
+        const updateData = { updatedAt: Date.now() };
+        if (typeof title !== 'undefined') updateData.title = title;
+        if (typeof description !== 'undefined') updateData.description = description;
+        if (typeof status !== 'undefined') updateData.status = status;
 
+        await ref.set(updateData, { merge: true });
+        const t = (await ref.get()).data();
+        // Emit socket
+        const io = req.app.get("io");
+        io.to(`board:${boardId}`).emit("task:updated", { id: taskId, cardId, title: t.title, description: t.description, status: t.status });
         return res.json({ id: taskId, cardId, title: t.title, description: t.description, status: t.status });
     } catch (e) {
         return res.status(500).json({ error: e.message });
@@ -93,6 +120,9 @@ async function deleteTask(req, res) {
         await db.collection('boards').doc(boardId)
             .collection('cards').doc(cardId)
             .collection('tasks').doc(taskId).delete();
+        // Emit socket
+        const io = req.app.get("io");
+        io.to(`board:${boardId}`).emit("task:deleted", { id: taskId, cardId });
         return res.status(204).send();
     } catch (e) {
         return res.status(500).json({ error: e.message });
